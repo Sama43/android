@@ -1,0 +1,3 @@
+-keep class hev.htproxy.** { *; }
+-keep class com.claudeguard.vpn.model.** { *; }
+-keepattributes *Annotation*, Signature
