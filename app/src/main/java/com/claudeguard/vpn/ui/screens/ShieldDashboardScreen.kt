@@ -205,9 +205,9 @@ fun ShieldDashboardScreen(
                 Text(
                     text = when (state.status) {
                         VpnGuardStatus.PROTECTED -> {
-                            val sessPrefix = state.activeSessionName?.let { "身份: $it\n" } ?: ""
+                            val nodePrefix = state.activeNodeName?.let { "节点: $it\n" } ?: ""
                             val loc = listOfNotNull(state.exitCountry, state.exitIp, state.exitCity).joinToString(" · ")
-                            "${sessPrefix}出口 $loc (${state.latencyMs ?: "-"}ms)\n其他未勾选国产 App 完全直连不受影响"
+                            "${nodePrefix}出口 $loc (${state.latencyMs ?: "-"}ms)\n其他未勾选国产 App 完全直连不受影响"
                         }
                         VpnGuardStatus.BLACKHOLE_KILL_SWITCH -> {
                             state.killSwitchReason ?: "VPN TUN 保持黑洞封锁状态，官方 Claude 的全部流量已被丢弃，绝不回落直连。"

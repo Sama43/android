@@ -10,7 +10,6 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import com.claudeguard.vpn.data.VpnGuardStorage
-import com.claudeguard.vpn.model.AppIdentitySession
 import com.claudeguard.vpn.model.EventLevel
 import com.claudeguard.vpn.model.ExitCheckResult
 import com.claudeguard.vpn.model.InstalledAppInfo
@@ -55,9 +54,6 @@ class VpnGuardEngine(private val appContext: Context) {
     private val _subscriptions = MutableStateFlow(storage.loadSubscriptions())
     val subscriptions: StateFlow<List<SubscriptionProfile>> = _subscriptions.asStateFlow()
 
-    private val _sessions = MutableStateFlow(storage.loadSessions())
-    val sessions: StateFlow<List<AppIdentitySession>> = _sessions.asStateFlow()
-
     private val _settings = MutableStateFlow(storage.loadSettings())
     val settings: StateFlow<VpnGuardSettings> = _settings.asStateFlow()
 
@@ -83,25 +79,10 @@ class VpnGuardEngine(private val appContext: Context) {
 
     fun initialize() {
         refreshOfficialClaudeInfo()
-        val savedSession = storage.loadActiveSessionId()?.let { id -> _sessions.value.firstOrNull { it.id == id } }
-        if (savedSession != null) {
-            val boundNode = _nodes.value.firstOrNull { it.id == savedSession.boundNodeId }
-            _state.update {
-                it.copy(
-                    activeSessionId = savedSession.id,
-                    activeSessionName = savedSession.name,
-                    activeSessionAccountHint = savedSession.accountHint.ifBlank { null },
-                    activeSessionPackage = savedSession.targetPackage,
-                    activeNodeId = boundNode?.id,
-                    activeNodeName = boundNode?.name
-                )
-            }
-        } else {
-            val savedId = storage.loadActiveNodeId()
-            val savedNode = _nodes.value.firstOrNull { it.id == savedId }
-            if (savedNode != null) {
-                _state.update { it.copy(activeNodeId = savedNode.id, activeNodeName = savedNode.name) }
-            }
+        val savedId = storage.loadActiveNodeId() ?: storage.migrateLegacyActiveNodeId()
+        val savedNode = _nodes.value.firstOrNull { it.id == savedId }
+        if (savedNode != null) {
+            _state.update { it.copy(activeNodeId = savedNode.id, activeNodeName = savedNode.name) }
         }
         registerNetworkCallback()
         recordEvent(EventLevel.INFO, "INIT", "ClaudeAppGuard 就绪：专注隔离官方 Claude 客户端 (com.anthropic.claude)")
@@ -286,7 +267,7 @@ class VpnGuardEngine(private val appContext: Context) {
         storage.saveNodes(updated)
         recordEvent(EventLevel.WARN, "NODES", "已${if (skip) "开启" else "关闭"}「${target.name}」跳过 TLS 证书验证")
         if (_state.value.activeNodeId == nodeId && _state.value.vpnInterfaceActive) {
-            connectAndProtectInternal(nodeId)
+            connectAndProtect(nodeId)
         }
     }
 
@@ -379,120 +360,9 @@ class VpnGuardEngine(private val appContext: Context) {
 
     // endregion
 
-    // region Identity Session Management (1 Session = 1 Account = 1 Bound Node = 1 Target App)
-
-    fun createSession(
-        name: String,
-        accountHint: String,
-        boundNodeId: String,
-        targetPackage: String = VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
-    ): AppIdentitySession {
-        val cleanName = name.trim().ifBlank { "官方身份 #${_sessions.value.size + 1}" }
-        val session = AppIdentitySession(
-            name = cleanName,
-            accountHint = accountHint.trim(),
-            boundNodeId = boundNodeId,
-            targetPackage = targetPackage.ifBlank { VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE }
-        )
-        val updated = _sessions.value + session
-        _sessions.value = updated
-        storage.saveSessions(updated)
-        recordEvent(EventLevel.SUCCESS, "IDENTITY", "已创建官方客户端身份「${session.name}」(目标: ${session.targetPackage})")
-        return session
-    }
-
-    fun activateSession(sessionId: String) {
-        val session = _sessions.value.firstOrNull { it.id == sessionId } ?: return
-        val boundNode = _nodes.value.firstOrNull { it.id == session.boundNodeId }
-        if (boundNode == null) {
-            tripBlackholeKillSwitch("身份会话「${session.name}」绑定的节点已不存在，请先重新绑定节点")
-            return
-        }
-
-        storage.saveActiveSessionId(session.id)
-        val now = System.currentTimeMillis()
-        val updated = _sessions.value.map { if (it.id == session.id) it.copy(lastUsedMs = now) else it }
-        _sessions.value = updated
-        storage.saveSessions(updated)
-
-        // Update targetPackages to match this session's bound app package
-        val nextSettings = _settings.value.copy(targetPackages = setOf(session.targetPackage))
-        _settings.value = nextSettings
-        storage.saveSettings(nextSettings)
-
-        _state.update {
-            it.copy(
-                activeSessionId = session.id,
-                activeSessionName = session.name,
-                activeSessionAccountHint = session.accountHint.ifBlank { null },
-                activeSessionPackage = session.targetPackage
-            )
-        }
-        recordEvent(EventLevel.INFO, "IDENTITY", "激活身份「${session.name}」(${session.targetPackage}) -> 绑定节点: ${boundNode.name}")
-        connectAndProtectInternal(boundNode.id)
-    }
-
-    fun rebindSessionNode(sessionId: String, newNodeId: String) {
-        val updated = _sessions.value.map { s ->
-            if (s.id == sessionId) s.copy(boundNodeId = newNodeId, lockExitIp = false, pinnedExitIp = null) else s
-        }
-        _sessions.value = updated
-        storage.saveSessions(updated)
-        if (_state.value.activeSessionId == sessionId && _state.value.vpnInterfaceActive) {
-            activateSession(sessionId)
-        }
-    }
-
-    fun pinSessionExitIp(sessionId: String, ip: String) {
-        val updated = _sessions.value.map { s ->
-            if (s.id == sessionId) s.copy(lockExitIp = true, pinnedExitIp = ip) else s
-        }
-        _sessions.value = updated
-        storage.saveSessions(updated)
-        recordEvent(EventLevel.SUCCESS, "IP_LOCK", "已为该官方身份会话锁定出口 IP: $ip")
-    }
-
-    fun clearSessionExitIp(sessionId: String) {
-        val updated = _sessions.value.map { s ->
-            if (s.id == sessionId) s.copy(lockExitIp = false, pinnedExitIp = null) else s
-        }
-        _sessions.value = updated
-        storage.saveSessions(updated)
-        recordEvent(EventLevel.INFO, "IP_LOCK", "已解除该会话的出口 IP 锁定")
-    }
-
-    fun deleteSession(sessionId: String) {
-        val session = _sessions.value.firstOrNull { it.id == sessionId } ?: return
-        if (_state.value.activeSessionId == sessionId) {
-            if (_state.value.vpnInterfaceActive) {
-                tripBlackholeKillSwitch("身份会话「${session.name}」已删除，已保持黑洞封锁防止官方客户端直连")
-            }
-            storage.saveActiveSessionId(null)
-            _state.update {
-                it.copy(
-                    activeSessionId = null,
-                    activeSessionName = null,
-                    activeSessionAccountHint = null,
-                    activeSessionPackage = null
-                )
-            }
-        }
-        val remaining = _sessions.value.filterNot { it.id == sessionId }
-        _sessions.value = remaining
-        storage.saveSessions(remaining)
-        recordEvent(EventLevel.SUCCESS, "IDENTITY", "已删除身份会话「${session.name}」")
-    }
-
-    // endregion
-
     // region VPN Protection & Blackhole Kill-Switch Lifecycle
 
     fun onServiceReadyFromSystemAlwaysOn() {
-        val savedSessionId = _state.value.activeSessionId ?: storage.loadActiveSessionId()
-        if (savedSessionId != null && _sessions.value.any { it.id == savedSessionId }) {
-            activateSession(savedSessionId)
-            return
-        }
         val savedId = _state.value.activeNodeId ?: storage.loadActiveNodeId()
         if (savedId != null && _nodes.value.any { it.id == savedId }) {
             connectAndProtect(savedId)
@@ -503,7 +373,7 @@ class VpnGuardEngine(private val appContext: Context) {
                     vpnInterfaceActive = true,
                     tproxyRunning = false,
                     capturedPackages = ClaudeAppVpnService.activeInstance?.currentCapturedApps().orEmpty(),
-                    killSwitchReason = "系统「始终开启 VPN」已自动拉起黑洞保护，请选择身份会话或节点后恢复官方 Claude 网络"
+                    killSwitchReason = "系统「始终开启 VPN」已自动拉起黑洞保护，请选择代理节点后恢复官方 Claude 网络"
                 )
             }
         }
@@ -526,27 +396,7 @@ class VpnGuardEngine(private val appContext: Context) {
         recordEvent(EventLevel.CRITICAL, "VPN", "系统 VPN 权限被撤销/抢占！官方 Claude 当前不受隔离保护")
     }
 
-    /**
-     * Convenience entry from Nodes/Dashboard: activates an existing session bound to nodeId,
-     * or auto-creates a dedicated 1:1 session bound to it.
-     */
     fun connectAndProtect(nodeId: String) {
-        val existing = _sessions.value.firstOrNull { it.boundNodeId == nodeId }
-        if (existing != null) {
-            activateSession(existing.id)
-        } else {
-            val node = _nodes.value.firstOrNull { it.id == nodeId } ?: return
-            val created = createSession(
-                name = node.name.take(18),
-                accountHint = "",
-                boundNodeId = node.id,
-                targetPackage = _settings.value.targetPackages.firstOrNull() ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
-            )
-            activateSession(created.id)
-        }
-    }
-
-    private fun connectAndProtectInternal(nodeId: String) {
         scope.launch {
             connectMutex.withLock {
                 refreshOfficialClaudeInfo()
@@ -699,9 +549,9 @@ class VpnGuardEngine(private val appContext: Context) {
      * Returns a user-facing status summary.
      */
     fun clearClaudeBackground(): String {
-        val targetPkg = _state.value.activeSessionPackage ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+        val targetPkgs = _settings.value.targetPackages.ifEmpty { setOf(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) }
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        runCatching { am?.killBackgroundProcesses(targetPkg) }
+        targetPkgs.forEach { pkg -> runCatching { am?.killBackgroundProcesses(pkg) } }
 
         val svc = ClaudeAppVpnService.activeInstance
         val cur = _state.value
@@ -751,10 +601,10 @@ class VpnGuardEngine(private val appContext: Context) {
     fun stopVpnCompletely() {
         watchdogJob?.cancel()
         statsJob?.cancel()
-        val targetPkg = _state.value.activeSessionPackage ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+        val targetPkgs = _settings.value.targetPackages.ifEmpty { setOf(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) }
         runCatching {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            am?.killBackgroundProcesses(targetPkg)
+            targetPkgs.forEach { pkg -> am?.killBackgroundProcesses(pkg) }
         }
         singBoxManager.stop()
         ClaudeAppVpnService.activeInstance?.tearDownAndStop()
@@ -906,12 +756,6 @@ class VpnGuardEngine(private val appContext: Context) {
         }
         if (settings.lockExitIp && !settings.pinnedExitIp.isNullOrBlank() && exitIp != settings.pinnedExitIp) {
             return "全局出口 IP 漂移黑洞熔断！锁定 IP ${settings.pinnedExitIp} 已变为 $exitIp ($cc)"
-        }
-        val activeSession = _sessions.value.firstOrNull { it.id == _state.value.activeSessionId }
-        if (activeSession != null && activeSession.lockExitIp &&
-            !activeSession.pinnedExitIp.isNullOrBlank() && exitIp != activeSession.pinnedExitIp
-        ) {
-            return "身份会话「${activeSession.name}」IP 漂移黑洞熔断！该账号锁定 IP ${activeSession.pinnedExitIp}，检测到新 IP $exitIp ($cc)"
         }
         return null
     }

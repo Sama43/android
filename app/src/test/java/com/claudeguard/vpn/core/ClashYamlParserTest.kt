@@ -54,18 +54,41 @@ class ClashYamlParserTest {
                 password: tuicpassword
                 sni: tuic.airport.example
                 congestion-controller: bbr
+              - name: "🇺🇸 美国-07 AnyTLS"
+                type: anytls
+                server: anytls.airport.example
+                port: 443
+                password: anytls-secret-password
+                sni: anytls.airport.example
+                client-fingerprint: chrome
+                alpn:
+                  - h2
+                  - http/1.1
+                idle-session-check-interval: 30
+                idle-session-timeout: 45s
+                min-idle-session: 2
+                skip-cert-verify: false
         """.trimIndent()
 
         val result = NodeUriParser.parseInput(yaml)
-        assertEquals(6, result.nodes.size)
+        assertEquals(7, result.nodes.size)
         assertEquals(ProxyProtocol.VLESS, result.nodes[0].protocol)
         assertEquals(ProxyProtocol.VMESS, result.nodes[1].protocol)
         assertEquals(ProxyProtocol.TROJAN, result.nodes[2].protocol)
         assertEquals(ProxyProtocol.SHADOWSOCKS, result.nodes[3].protocol)
         assertEquals(ProxyProtocol.HYSTERIA2, result.nodes[4].protocol)
         assertEquals(ProxyProtocol.TUIC, result.nodes[5].protocol)
+        assertEquals(ProxyProtocol.ANYTLS, result.nodes[6].protocol)
 
-        // Verify all 6 generate clean sing-box configs with NO direct outbound
+        val anytlsCfg = SingBoxConfigGenerator.generate(result.nodes[6], 10808)
+        assertTrue(anytlsCfg.contains("\"type\": \"anytls\""))
+        assertTrue(anytlsCfg.contains("\"password\": \"anytls-secret-password\""))
+        assertTrue(anytlsCfg.contains("\"idle_session_check_interval\": \"30s\""))
+        assertTrue(anytlsCfg.contains("\"idle_session_timeout\": \"45s\""))
+        assertTrue(anytlsCfg.contains("\"min_idle_session\": 2"))
+        assertTrue(anytlsCfg.contains("\"fingerprint\": \"chrome\""))
+
+        // Verify all 7 generate clean sing-box configs with NO direct outbound
         result.nodes.forEach { node ->
             val cfg = SingBoxConfigGenerator.generate(node, 10808)
             assertTrue("Missing proxy outbound for ${node.name}", cfg.contains("\"tag\": \"proxy\""))

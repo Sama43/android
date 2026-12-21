@@ -83,6 +83,7 @@ object NodeUriParser {
             "ss" -> parseShadowsocks(trimmed)
             "hysteria2", "hy2" -> parseHysteria2(trimmed)
             "tuic" -> parseTuic(trimmed)
+            "anytls" -> parseAnytls(trimmed)
             "socks", "socks5" -> parseSocks5(trimmed)
             "http", "https" -> parseHttp(trimmed)
             else -> throw IllegalArgumentException("不支持的协议: $scheme")
@@ -416,6 +417,57 @@ object NodeUriParser {
         )
     }
 
+    private fun parseAnytls(raw: String): ProxyNode {
+        val (uri, fragmentName) = splitUriAndFragment(raw)
+        val password = uri.userInfo?.takeIf { it.isNotBlank() }
+            ?: uri.rawUserInfo?.let { urlDecode(it) }?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("AnyTLS 缺少密码")
+        val host = uri.host?.trim('[', ']') ?: throw IllegalArgumentException("AnyTLS 缺少服务器")
+        val port = uri.port.takeIf { it > 0 } ?: 443
+        val params = parseQuery(uri.rawQuery)
+        val name = fragmentName ?: "AnyTLS-$host:$port"
+
+        val idleCheck = formatGoDuration(
+            params.firstNonEmpty("idle_session_check_interval", "idle-session-check-interval")
+        )
+        val idleTimeout = formatGoDuration(
+            params.firstNonEmpty("idle_session_timeout", "idle-session-timeout")
+        )
+        val minIdle = params.firstNonEmpty("min_idle_session", "min-idle-session")?.toIntOrNull()
+        val fp = normalizeFingerprint(
+            params.firstNonEmpty("fp", "fingerprint", "client-fingerprint"),
+            requiredForReality = false
+        )
+
+        val outbound = buildJsonObject {
+            put("type", "anytls")
+            put("tag", "proxy")
+            put("server", host)
+            put("server_port", port)
+            put("password", password)
+            idleCheck?.let { put("idle_session_check_interval", it) }
+            idleTimeout?.let { put("idle_session_timeout", it) }
+            if (minIdle != null && minIdle >= 0) put("min_idle_session", minIdle)
+            put("tls", buildTlsObject(
+                serverName = params.firstNonEmpty("sni", "servername", "peer") ?: host,
+                insecure = isTruthy(params.firstNonEmpty("insecure", "allowinsecure", "allow_insecure", "skip-cert-verify", "skip_cert_verify")),
+                alpn = params.firstNonEmpty("alpn"),
+                fingerprint = fp,
+                realityPublicKey = null,
+                realityShortId = null
+            ))
+        }
+
+        return ProxyNode(
+            name = name,
+            protocol = ProxyProtocol.ANYTLS,
+            server = host,
+            port = port,
+            rawUri = raw,
+            singBoxOutboundJson = outbound.toString()
+        )
+    }
+
     private fun parseSocks5(raw: String): ProxyNode {
         val (uri, fragmentName) = splitUriAndFragment(raw)
         val host = uri.host?.trim('[', ']') ?: throw IllegalArgumentException("SOCKS5 缺少服务器")
@@ -520,6 +572,7 @@ object NodeUriParser {
                         "shadowsocks" -> ProxyProtocol.SHADOWSOCKS
                         "hysteria2" -> ProxyProtocol.HYSTERIA2
                         "tuic" -> ProxyProtocol.TUIC
+                        "anytls" -> ProxyProtocol.ANYTLS
                         "socks" -> ProxyProtocol.SOCKS5
                         "http" -> ProxyProtocol.HTTP
                         else -> ProxyProtocol.RAW_SINGBOX
@@ -550,6 +603,11 @@ object NodeUriParser {
             return if (cleaned == "random") "randomized" else cleaned
         }
         return if (requiredForReality) "chrome" else null
+    }
+
+    private fun formatGoDuration(raw: String?): String? {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (clean.all { it.isDigit() }) "${clean}s" else clean
     }
 
     private fun normalizeShortId(raw: String?): String? {

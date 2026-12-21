@@ -279,6 +279,41 @@ object ClashYamlParser {
                 ProxyNode(name = name, protocol = ProxyProtocol.TUIC, server = server, port = port, singBoxOutboundJson = outbound.toString())
             }
 
+            "anytls" -> {
+                val password = m.str("password") ?: throw IllegalArgumentException("缺少 password")
+                val idleCheck = formatGoDuration(
+                    m.str("idle-session-check-interval") ?: m.str("idle_session_check_interval")
+                )
+                val idleTimeout = formatGoDuration(
+                    m.str("idle-session-timeout") ?: m.str("idle_session_timeout")
+                )
+                val minIdle = m.int("min-idle-session") ?: m.int("min_idle_session")
+                val fp = normalizeFingerprint(
+                    m.str("client-fingerprint") ?: m.str("fingerprint") ?: m.str("fp"),
+                    requiredForReality = false
+                )
+                val outbound = buildJsonObject {
+                    put("type", "anytls")
+                    put("tag", "proxy")
+                    put("server", server)
+                    put("server_port", port)
+                    put("password", password)
+                    idleCheck?.let { put("idle_session_check_interval", it) }
+                    idleTimeout?.let { put("idle_session_timeout", it) }
+                    if (minIdle != null && minIdle >= 0) put("min_idle_session", minIdle)
+                    put("tls", buildClashTls(
+                        server = server,
+                        sni = m.str("sni") ?: m.str("servername") ?: m.str("peer"),
+                        insecure = insecure,
+                        alpn = m.strList("alpn"),
+                        fp = fp,
+                        realityPub = null,
+                        realitySid = null
+                    ))
+                }
+                ProxyNode(name = name, protocol = ProxyProtocol.ANYTLS, server = server, port = port, singBoxOutboundJson = outbound.toString())
+            }
+
             "socks5" -> {
                 val outbound = buildJsonObject {
                     put("type", "socks")
@@ -333,6 +368,11 @@ object ClashYamlParser {
             return if (cleaned == "random") "randomized" else cleaned
         }
         return if (requiredForReality) "chrome" else null
+    }
+
+    private fun formatGoDuration(raw: String?): String? {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (clean.all { it.isDigit() }) "${clean}s" else clean
     }
 
     private fun normalizeShortId(raw: String?): String? {

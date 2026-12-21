@@ -15,6 +15,7 @@ enum class ProxyProtocol(val label: String) {
     SHADOWSOCKS("SS"),
     HYSTERIA2("Hysteria2"),
     TUIC("TUIC"),
+    ANYTLS("AnyTLS"),
     SOCKS5("SOCKS5"),
     HTTP("HTTP"),
     RAW_SINGBOX("sing-box JSON")
@@ -55,22 +56,6 @@ data class SubscriptionProfile(
     val downloadBytes: Long? = null,
     val totalBytes: Long? = null,
     val expireTimestampSec: Long? = null
-)
-
-@Serializable
-data class AppIdentitySession(
-    val id: String = UUID.randomUUID().toString(),
-    val name: String,
-    val accountHint: String = "",
-    /** Strictly bound 1:1 proxy node ID */
-    val boundNodeId: String,
-    /** Bound target Android app package (default: official Claude com.anthropic.claude) */
-    val targetPackage: String = VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE,
-    /** Per-session Exit IP lock */
-    val lockExitIp: Boolean = false,
-    val pinnedExitIp: String? = null,
-    val createdAtMs: Long = System.currentTimeMillis(),
-    val lastUsedMs: Long = 0L
 )
 
 @Serializable
@@ -160,10 +145,6 @@ data class VpnGuardState(
     val tproxyRunning: Boolean = false,
     val coreRunning: Boolean = false,
     val corePort: Int = -1,
-    val activeSessionId: String? = null,
-    val activeSessionName: String? = null,
-    val activeSessionAccountHint: String? = null,
-    val activeSessionPackage: String? = null,
     val activeNodeId: String? = null,
     val activeNodeName: String? = null,
     val globalModeActive: Boolean = false,

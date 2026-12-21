@@ -584,7 +584,7 @@ private fun ImportNodeDialog(
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
-                        label = { Text("粘贴 vless/vmess/trojan/ss/hy2 链接或 Clash YAML") },
+                        label = { Text("粘贴 vless/vmess/trojan/ss/hy2/anytls 链接或 Clash YAML") },
                         minLines = 5,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth()

@@ -2,12 +2,15 @@ package com.claudeguard.vpn.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.claudeguard.vpn.model.AppIdentitySession
 import com.claudeguard.vpn.model.ProxyNode
 import com.claudeguard.vpn.model.SubscriptionProfile
 import com.claudeguard.vpn.model.VpnGuardSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class VpnGuardStorage(context: Context) {
 
@@ -62,19 +65,28 @@ class VpnGuardStorage(context: Context) {
         prefs.edit().putString(KEY_SETTINGS, json.encodeToString(settings)).apply()
     }
 
-    fun loadSessions(): List<AppIdentitySession> {
-        val raw = prefs.getString(KEY_SESSIONS, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<AppIdentitySession>>(raw) }.getOrDefault(emptyList())
-    }
-
-    fun saveSessions(sessions: List<AppIdentitySession>) {
-        prefs.edit().putString(KEY_SESSIONS, json.encodeToString(sessions)).apply()
-    }
-
-    fun loadActiveSessionId(): String? = prefs.getString(KEY_ACTIVE_SESSION_ID, null)
-
-    fun saveActiveSessionId(sessionId: String?) {
-        prefs.edit().putString(KEY_ACTIVE_SESSION_ID, sessionId).apply()
+    fun migrateLegacyActiveNodeId(): String? {
+        val legacySessionId = prefs.getString(KEY_LEGACY_ACTIVE_SESSION_ID, null)
+        val rawSessions = prefs.getString(KEY_LEGACY_SESSIONS, null)
+        var migratedNodeId: String? = null
+        if (!legacySessionId.isNullOrBlank() && !rawSessions.isNullOrBlank()) {
+            migratedNodeId = runCatching {
+                val arr = json.parseToJsonElement(rawSessions).jsonArray
+                arr.map { it.jsonObject }
+                    .firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == legacySessionId }
+                    ?.get("boundNodeId")?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+        }
+        if (legacySessionId != null || rawSessions != null) {
+            prefs.edit()
+                .remove(KEY_LEGACY_SESSIONS)
+                .remove(KEY_LEGACY_ACTIVE_SESSION_ID)
+                .apply()
+        }
+        if (!migratedNodeId.isNullOrBlank()) {
+            saveActiveNodeId(migratedNodeId)
+        }
+        return migratedNodeId
     }
 
     companion object {
@@ -82,8 +94,8 @@ class VpnGuardStorage(context: Context) {
         private const val KEY_SUBSCRIPTIONS = "vpn_subscriptions_v1"
         private const val KEY_ACTIVE_NODE_ID = "vpn_active_node_id_v1"
         private const val KEY_SETTINGS = "vpn_guard_settings_v1"
-        private const val KEY_SESSIONS = "vpn_identity_sessions_v1"
-        private const val KEY_ACTIVE_SESSION_ID = "vpn_active_session_id_v1"
+        private const val KEY_LEGACY_SESSIONS = "vpn_identity_sessions_v1"
+        private const val KEY_LEGACY_ACTIVE_SESSION_ID = "vpn_active_session_id_v1"
         private const val KEY_MIGRATED_5S = "vpn_migrated_5s_play_v1"
     }
 }

@@ -73,4 +73,30 @@ class NodeUriParserTest {
         assertTrue(node.singBoxOutboundJson.contains("\"flow\":\"xtls-rprx-vision\""))
         assertTrue(node.singBoxOutboundJson.contains("\"fingerprint\":\"randomized\""))
     }
+
+    @Test
+    fun parsesAnytlsUriAndRawSingBoxJson() {
+        val uri = "anytls://p%40ss:word+1@anytls.example.com:8443?sni=cdn.example.com&insecure=1&fp=chrome&alpn=h2,http/1.1&idle_session_check_interval=30&idle_session_timeout=60s&min_idle_session=3#🇺🇸 AnyTLS-家宽"
+        val node = NodeUriParser.parseSingleUri(uri)
+        assertEquals(ProxyProtocol.ANYTLS, node.protocol)
+        assertEquals("🇺🇸 AnyTLS-家宽", node.name)
+        assertEquals("anytls.example.com", node.server)
+        assertEquals(8443, node.port)
+        assertTrue(node.skipsTlsVerification())
+        val cfg = SingBoxConfigGenerator.generate(node, 10808)
+        assertTrue(cfg.contains("\"type\": \"anytls\""))
+        assertTrue(cfg.contains("\"password\": \"p@ss:word+1\""))
+        assertTrue(cfg.contains("\"server_name\": \"cdn.example.com\""))
+        assertTrue(cfg.contains("\"idle_session_check_interval\": \"30s\""))
+        assertTrue(cfg.contains("\"idle_session_timeout\": \"60s\""))
+        assertTrue(cfg.contains("\"min_idle_session\": 3"))
+        assertTrue(cfg.contains("\"fingerprint\": \"chrome\""))
+        assertTrue(!cfg.contains("\"type\": \"direct\""))
+
+        val rawJson = """{"type":"anytls","tag":"JP-AnyTLS","server":"jp.anytls.example","server_port":443,"password":"secret","tls":{"enabled":true,"server_name":"jp.anytls.example"}}"""
+        val jsonRes = NodeUriParser.parseInput(rawJson)
+        assertEquals(1, jsonRes.nodes.size)
+        assertEquals(ProxyProtocol.ANYTLS, jsonRes.nodes[0].protocol)
+        assertEquals("JP-AnyTLS", jsonRes.nodes[0].name)
+    }
 }

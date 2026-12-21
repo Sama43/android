@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
@@ -38,7 +37,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.claudeguard.vpn.model.VpnGuardSettings
 import com.claudeguard.vpn.ui.screens.NodesScreen
 import com.claudeguard.vpn.ui.screens.SecurityScreen
-import com.claudeguard.vpn.ui.screens.SessionsScreen
 import com.claudeguard.vpn.ui.screens.ShieldDashboardScreen
 import com.claudeguard.vpn.ui.theme.ClaudeAppGuardTheme
 import com.claudeguard.vpn.ui.theme.VpnColors
@@ -85,9 +83,12 @@ class MainActivity : ComponentActivity() {
             ClaudeAppGuardTheme {
                 ClaudeAppGuardMainUi(
                     onRequestStartNode = { nodeId -> runWithVpnConsent { ClaudeAppGuardApp.engine.connectAndProtect(nodeId) } },
-                    onRequestActivateSession = { sessId -> runWithVpnConsent { ClaudeAppGuardApp.engine.activateSession(sessId) } },
                     onLaunchOfficialClaude = { launchOfficialClaudeApp() },
-                    onOpenClaudeAppSettings = { openAppInfoPage(ClaudeAppGuardApp.engine.state.value.activeSessionPackage ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) },
+                    onOpenClaudeAppSettings = {
+                        val pkg = ClaudeAppGuardApp.engine.settings.value.targetPackages.firstOrNull()
+                            ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+                        openAppInfoPage(pkg)
+                    },
                     onOpenSelfAppSettings = { openAppInfoPage(packageName) }
                 )
             }
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchOfficialClaudeApp() {
-        val pkg = ClaudeAppGuardApp.engine.state.value.activeSessionPackage
+        val pkg = ClaudeAppGuardApp.engine.settings.value.targetPackages.firstOrNull()
             ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent != null) {
@@ -134,7 +135,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ClaudeAppGuardMainUi(
     onRequestStartNode: (String) -> Unit,
-    onRequestActivateSession: (String) -> Unit,
     onLaunchOfficialClaude: () -> Unit,
     onOpenClaudeAppSettings: () -> Unit,
     onOpenSelfAppSettings: () -> Unit
@@ -143,7 +143,6 @@ private fun ClaudeAppGuardMainUi(
     val state by engine.state.collectAsStateWithLifecycle()
     val nodes by engine.nodes.collectAsStateWithLifecycle()
     val subscriptions by engine.subscriptions.collectAsStateWithLifecycle()
-    val sessions by engine.sessions.collectAsStateWithLifecycle()
     val settings by engine.settings.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableIntStateOf(0) }
@@ -168,19 +167,6 @@ private fun ClaudeAppGuardMainUi(
                 NavigationBarItem(
                     selected = currentTab == 1,
                     onClick = { currentTab = 1 },
-                    icon = { Icon(Icons.Default.Badge, contentDescription = "身份会话") },
-                    label = { Text("身份 (${sessions.size})", fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = VpnColors.AccentTeal,
-                        selectedTextColor = VpnColors.AccentTeal,
-                        unselectedIconColor = VpnColors.TextSecondary,
-                        unselectedTextColor = VpnColors.TextSecondary,
-                        indicatorColor = VpnColors.AccentTealBg
-                    )
-                )
-                NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { currentTab = 2 },
                     icon = { Icon(Icons.Default.Dns, contentDescription = "节点") },
                     label = { Text("节点 (${nodes.size})", fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
@@ -192,8 +178,8 @@ private fun ClaudeAppGuardMainUi(
                     )
                 )
                 NavigationBarItem(
-                    selected = currentTab == 3,
-                    onClick = { currentTab = 3 },
+                    selected = currentTab == 2,
+                    onClick = { currentTab = 2 },
                     icon = { Icon(Icons.Default.Security, contentDescription = "安全审计") },
                     label = { Text("审计", fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
@@ -220,27 +206,13 @@ private fun ClaudeAppGuardMainUi(
                     onOpenClaudeAppSettings = onOpenClaudeAppSettings,
                     onOpenSelfAppSettings = onOpenSelfAppSettings,
                     onStopVpnCompletely = { engine.stopVpnCompletely() },
-                    onNavigateToNodes = { currentTab = if (nodes.isEmpty()) 2 else 1 },
-                    onNavigateToSecurity = { currentTab = 3 },
+                    onNavigateToNodes = { currentTab = 1 },
+                    onNavigateToSecurity = { currentTab = 2 },
                     onToggleGlobalMode = { v -> engine.updateSettings { it.copy(globalMode = v) } },
                     onToggleGoogleHelpers = { v -> engine.updateSettings { it.copy(includeGoogleLoginHelpers = v) } },
                     onLaunchOfficialClaude = onLaunchOfficialClaude
                 )
-                1 -> SessionsScreen(
-                    state = state,
-                    sessions = sessions,
-                    nodes = nodes,
-                    onCreateSession = { name, hint, nodeId, pkg -> engine.createSession(name, hint, nodeId, pkg) },
-                    onActivateSession = onRequestActivateSession,
-                    onTripBlackholeBeforeSwitch = { engine.tripBlackholeKillSwitch(it) },
-                    onRebindNode = { sid, nid -> engine.rebindSessionNode(sid, nid) },
-                    onPinSessionIp = { sid, ip -> engine.pinSessionExitIp(sid, ip) },
-                    onClearSessionIp = { engine.clearSessionExitIp(it) },
-                    onDeleteSession = { engine.deleteSession(it) },
-                    onOpenDashboard = { currentTab = 0 },
-                    onOpenNodesTab = { currentTab = 2 }
-                )
-                2 -> NodesScreen(
+                1 -> NodesScreen(
                     state = state,
                     nodes = nodes,
                     subscriptions = subscriptions,
