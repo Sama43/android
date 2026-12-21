@@ -352,11 +352,17 @@ fun SecurityScreen(
                                     }
                                 )
                                 Column {
+                                    val isAnthropic = app.isOfficialClaude || app.isClaudeDuet
+                                    val badge = when {
+                                        app.isOfficialClaude -> " (官方 Claude)"
+                                        app.isClaudeDuet -> " (Claude Duet)"
+                                        else -> ""
+                                    }
                                     Text(
-                                        app.label + if (app.isOfficialClaude) " (官方 Claude)" else "",
-                                        color = if (app.isOfficialClaude) VpnColors.AccentTeal else VpnColors.TextPrimary,
+                                        app.label + badge,
+                                        color = if (isAnthropic) VpnColors.AccentTeal else VpnColors.TextPrimary,
                                         fontSize = 13.sp,
-                                        fontWeight = if (app.isOfficialClaude) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (isAnthropic) FontWeight.Bold else FontWeight.Normal
                                     )
                                     Text(app.packageName, color = VpnColors.TextSecondary, fontSize = 10.sp)
                                 }
@@ -368,7 +374,7 @@ fun SecurityScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val finalSet = picked.ifEmpty { setOf(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) }
+                        val finalSet = picked.ifEmpty { VpnGuardSettings.DEFAULT_TARGET_PACKAGES }
                         onUpdateSettings { it.copy(targetPackages = finalSet) }
                         showAppsPicker = false
                     },

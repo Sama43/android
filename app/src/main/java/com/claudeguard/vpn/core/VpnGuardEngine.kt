@@ -85,18 +85,23 @@ class VpnGuardEngine(private val appContext: Context) {
             _state.update { it.copy(activeNodeId = savedNode.id, activeNodeName = savedNode.name) }
         }
         registerNetworkCallback()
-        recordEvent(EventLevel.INFO, "INIT", "ClaudeAppGuard 就绪：专注隔离官方 Claude 客户端 (com.anthropic.claude)")
+        recordEvent(EventLevel.INFO, "INIT", "ClaudeAppGuard 就绪：专注隔离官方 Claude 与 Claude Duet (com.anthropic.claude / com.anthropic.aibo)")
     }
 
     fun refreshOfficialClaudeInfo() {
         val pm = appContext.packageManager
-        val info = runCatching {
+        val claudeInfo = runCatching {
             pm.getPackageInfo(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE, 0)
+        }.getOrNull()
+        val duetInfo = runCatching {
+            pm.getPackageInfo(VpnGuardSettings.CLAUDE_DUET_PACKAGE, 0)
         }.getOrNull()
         _state.update {
             it.copy(
-                officialClaudeInstalled = info != null,
-                officialClaudeVersion = info?.versionName
+                officialClaudeInstalled = claudeInfo != null,
+                officialClaudeVersion = claudeInfo?.versionName,
+                claudeDuetInstalled = duetInfo != null,
+                claudeDuetVersion = duetInfo?.versionName
             )
         }
     }
@@ -113,11 +118,16 @@ class VpnGuardEngine(private val appContext: Context) {
                 InstalledAppInfo(
                     packageName = pkg,
                     label = label,
-                    isOfficialClaude = pkg == VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+                    isOfficialClaude = pkg == VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE,
+                    isClaudeDuet = pkg == VpnGuardSettings.CLAUDE_DUET_PACKAGE
                 )
             }
             .distinctBy { it.packageName }
-            .sortedWith(compareByDescending<InstalledAppInfo> { it.isOfficialClaude }.thenBy { it.label.lowercase() })
+            .sortedWith(
+                compareByDescending<InstalledAppInfo> { it.isOfficialClaude }
+                    .thenByDescending { it.isClaudeDuet }
+                    .thenBy { it.label.lowercase() }
+            )
     }
 
     fun isVpnPermissionGranted(): Boolean = VpnService.prepare(appContext) == null
@@ -549,7 +559,7 @@ class VpnGuardEngine(private val appContext: Context) {
      * Returns a user-facing status summary.
      */
     fun clearClaudeBackground(): String {
-        val targetPkgs = _settings.value.targetPackages.ifEmpty { setOf(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) }
+        val targetPkgs = _settings.value.targetPackages.ifEmpty { VpnGuardSettings.DEFAULT_TARGET_PACKAGES }
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         targetPkgs.forEach { pkg -> runCatching { am?.killBackgroundProcesses(pkg) } }
 
@@ -601,7 +611,7 @@ class VpnGuardEngine(private val appContext: Context) {
     fun stopVpnCompletely() {
         watchdogJob?.cancel()
         statsJob?.cancel()
-        val targetPkgs = _settings.value.targetPackages.ifEmpty { setOf(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) }
+        val targetPkgs = _settings.value.targetPackages.ifEmpty { VpnGuardSettings.DEFAULT_TARGET_PACKAGES }
         runCatching {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             targetPkgs.forEach { pkg -> am?.killBackgroundProcesses(pkg) }

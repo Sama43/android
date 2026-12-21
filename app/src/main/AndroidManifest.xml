@@ -14,9 +14,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Android 11+ package visibility to detect official Claude client & allow user to pick target apps -->
+    <!-- Android 11+ package visibility to detect official Claude / Claude Duet & allow user to pick target apps -->
     <queries>
         <package android:name="com.anthropic.claude" />
+        <package android:name="com.anthropic.aibo" />
         <package android:name="com.android.vending" />
         <package android:name="com.google.android.gms" />
         <package android:name="com.google.android.gsf" />

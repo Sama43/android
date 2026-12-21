@@ -83,10 +83,16 @@ class MainActivity : ComponentActivity() {
             ClaudeAppGuardTheme {
                 ClaudeAppGuardMainUi(
                     onRequestStartNode = { nodeId -> runWithVpnConsent { ClaudeAppGuardApp.engine.connectAndProtect(nodeId) } },
-                    onLaunchOfficialClaude = { launchOfficialClaudeApp() },
+                    onLaunchOfficialClaude = { launchTargetApp(VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE) },
+                    onLaunchClaudeDuet = { launchTargetApp(VpnGuardSettings.CLAUDE_DUET_PACKAGE) },
                     onOpenClaudeAppSettings = {
-                        val pkg = ClaudeAppGuardApp.engine.settings.value.targetPackages.firstOrNull()
-                            ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+                        val st = ClaudeAppGuardApp.engine.state.value
+                        val pkg = when {
+                            st.officialClaudeInstalled -> VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+                            st.claudeDuetInstalled -> VpnGuardSettings.CLAUDE_DUET_PACKAGE
+                            else -> ClaudeAppGuardApp.engine.settings.value.targetPackages.firstOrNull()
+                                ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+                        }
                         openAppInfoPage(pkg)
                     },
                     onOpenSelfAppSettings = { openAppInfoPage(packageName) }
@@ -110,9 +116,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchOfficialClaudeApp() {
-        val pkg = ClaudeAppGuardApp.engine.settings.value.targetPackages.firstOrNull()
-            ?: VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE
+    private fun launchTargetApp(pkg: String) {
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent != null) {
             startActivity(intent)
@@ -136,6 +140,7 @@ class MainActivity : ComponentActivity() {
 private fun ClaudeAppGuardMainUi(
     onRequestStartNode: (String) -> Unit,
     onLaunchOfficialClaude: () -> Unit,
+    onLaunchClaudeDuet: () -> Unit,
     onOpenClaudeAppSettings: () -> Unit,
     onOpenSelfAppSettings: () -> Unit
 ) {
@@ -210,7 +215,8 @@ private fun ClaudeAppGuardMainUi(
                     onNavigateToSecurity = { currentTab = 2 },
                     onToggleGlobalMode = { v -> engine.updateSettings { it.copy(globalMode = v) } },
                     onToggleGoogleHelpers = { v -> engine.updateSettings { it.copy(includeGoogleLoginHelpers = v) } },
-                    onLaunchOfficialClaude = onLaunchOfficialClaude
+                    onLaunchOfficialClaude = onLaunchOfficialClaude,
+                    onLaunchClaudeDuet = onLaunchClaudeDuet
                 )
                 1 -> NodesScreen(
                     state = state,

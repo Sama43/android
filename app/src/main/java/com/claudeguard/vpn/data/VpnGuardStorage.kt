@@ -48,15 +48,25 @@ class VpnGuardStorage(context: Context) {
 
     fun loadSettings(): VpnGuardSettings {
         val raw = prefs.getString(KEY_SETTINGS, null) ?: return VpnGuardSettings()
-        val loaded = runCatching { json.decodeFromString<VpnGuardSettings>(raw) }.getOrDefault(VpnGuardSettings())
+        var loaded = runCatching { json.decodeFromString<VpnGuardSettings>(raw) }.getOrDefault(VpnGuardSettings())
+        var changed = false
         if (!prefs.getBoolean(KEY_MIGRATED_5S, false)) {
-            val migrated = loaded.copy(
+            loaded = loaded.copy(
                 watchdogIntervalSec = 5,
                 includeGoogleLoginHelpers = true
             )
-            saveSettings(migrated)
             prefs.edit().putBoolean(KEY_MIGRATED_5S, true).apply()
-            return migrated
+            changed = true
+        }
+        if (!prefs.getBoolean(KEY_MIGRATED_DUET, false)) {
+            loaded = loaded.copy(
+                targetPackages = loaded.targetPackages + VpnGuardSettings.CLAUDE_DUET_PACKAGE
+            )
+            prefs.edit().putBoolean(KEY_MIGRATED_DUET, true).apply()
+            changed = true
+        }
+        if (changed) {
+            saveSettings(loaded)
         }
         return loaded
     }
@@ -97,5 +107,6 @@ class VpnGuardStorage(context: Context) {
         private const val KEY_LEGACY_SESSIONS = "vpn_identity_sessions_v1"
         private const val KEY_LEGACY_ACTIVE_SESSION_ID = "vpn_active_session_id_v1"
         private const val KEY_MIGRATED_5S = "vpn_migrated_5s_play_v1"
+        private const val KEY_MIGRATED_DUET = "vpn_migrated_duet_v1"
     }
 }

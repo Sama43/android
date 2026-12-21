@@ -79,7 +79,8 @@ fun ShieldDashboardScreen(
     onNavigateToSecurity: () -> Unit,
     onToggleGlobalMode: (Boolean) -> Unit,
     onToggleGoogleHelpers: (Boolean) -> Unit,
-    onLaunchOfficialClaude: () -> Unit
+    onLaunchOfficialClaude: () -> Unit,
+    onLaunchClaudeDuet: () -> Unit
 ) {
     val context = LocalContext.current
     val scroll = rememberScrollState()
@@ -126,7 +127,7 @@ fun ShieldDashboardScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "官方 Claude 安卓客户端专属应用级黑洞隔离器",
+                    "官方 Claude / Duet 专属应用级黑洞隔离器",
                     color = VpnColors.TextSecondary,
                     fontSize = 12.sp
                 )
@@ -284,7 +285,7 @@ fun ShieldDashboardScreen(
                                 Text("先去导入机场订阅 / 代理节点", fontWeight = FontWeight.Bold)
                             }
                         }
-                        if (state.officialClaudeInstalled) {
+                        if (state.anyAnthropicAppInstalled) {
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -309,21 +310,57 @@ fun ShieldDashboardScreen(
                     }
 
                     VpnGuardStatus.PROTECTED -> {
-                        // Launch Official Claude App safely!
-                        Button(
-                            onClick = onLaunchOfficialClaude,
-                            enabled = state.officialClaudeInstalled || state.globalModeActive,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = VpnColors.ShieldGreen)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (state.officialClaudeInstalled) "安全启动官方 Claude 客户端"
-                                else if (state.globalModeActive) "整机已全局隔离 · 去打开 Claude"
-                                else "请先安装官方 Claude 客户端",
-                                fontWeight = FontWeight.Bold
-                            )
+                        // Launch Official Claude / Claude Duet safely!
+                        if (state.officialClaudeInstalled && state.claudeDuetInstalled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onLaunchOfficialClaude,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VpnColors.ShieldGreen)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("启动 Claude", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = onLaunchClaudeDuet,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VpnColors.ShieldGreen)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("启动 Duet", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        } else if (state.claudeDuetInstalled && !state.officialClaudeInstalled) {
+                            Button(
+                                onClick = onLaunchClaudeDuet,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = VpnColors.ShieldGreen)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("安全启动 Claude Duet 客户端", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = onLaunchOfficialClaude,
+                                enabled = state.officialClaudeInstalled || state.globalModeActive,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = VpnColors.ShieldGreen)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (state.officialClaudeInstalled) "安全启动官方 Claude 客户端"
+                                    else if (state.globalModeActive) "整机已全局隔离 · 去打开 Claude / Duet"
+                                    else "请先安装官方 Claude 或 Claude Duet",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -419,31 +456,35 @@ fun ShieldDashboardScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (state.officialClaudeInstalled) Icons.Default.CheckCircle else Icons.Default.Warning,
+                        if (state.anyAnthropicAppInstalled) Icons.Default.CheckCircle else Icons.Default.Warning,
                         contentDescription = null,
-                        tint = if (state.officialClaudeInstalled) VpnColors.ShieldGreen else VpnColors.WarnAmber,
+                        tint = if (state.anyAnthropicAppInstalled) VpnColors.ShieldGreen else VpnColors.WarnAmber,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        val detectedParts = buildList {
+                            if (state.officialClaudeInstalled) add("Claude (v${state.officialClaudeVersion ?: "?"})")
+                            if (state.claudeDuetInstalled) add("Duet (v${state.claudeDuetVersion ?: "?"})")
+                        }
                         Text(
-                            text = if (state.officialClaudeInstalled)
-                                "官方 Claude 客户端已检测到 (v${state.officialClaudeVersion ?: "?"})"
+                            text = if (detectedParts.isNotEmpty())
+                                "已检测到: ${detectedParts.joinToString(" + ")}"
                             else
-                                "未检测到官方 Claude 客户端",
+                                "未检测到官方 Claude 或 Claude Duet",
                             color = VpnColors.TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "包名: ${VpnGuardSettings.OFFICIAL_CLAUDE_PACKAGE} · 其他未勾选应用默认 100% 直连",
+                            text = "默认隔离: com.anthropic.claude + com.anthropic.aibo · 其他未勾选应用 100% 直连",
                             color = VpnColors.TextSecondary,
                             fontSize = 11.sp
                         )
                     }
                 }
 
-                if (!state.officialClaudeInstalled && !settings.globalMode) {
+                if (!state.anyAnthropicAppInstalled && !settings.globalMode) {
                     Surface(
                         color = VpnColors.KillRedBg,
                         shape = RoundedCornerShape(10.dp),

@@ -62,8 +62,8 @@ data class SubscriptionProfile(
 data class VpnGuardSettings(
     /** false = Per-App Allowlist (only Claude + helpers); true = Global VPN capturing ALL apps except ClaudeAppGuard itself */
     val globalMode: Boolean = false,
-    /** Target packages captured into the isolated VPN allowlist. Default: ONLY official Claude Android app! */
-    val targetPackages: Set<String> = setOf(OFFICIAL_CLAUDE_PACKAGE),
+    /** Target packages captured into the isolated VPN allowlist. Default: official Claude + Claude Duet! */
+    val targetPackages: Set<String> = DEFAULT_TARGET_PACKAGES,
     /** Include Google Play Store (Play Integrity), GMS, GSF, and Chrome so official Claude login passes Play verification */
     val includeGoogleLoginHelpers: Boolean = true,
     /** Keep the VPN TUN interface sealed in Blackhole mode even when paused/disconnected/kill-switch tripped */
@@ -93,6 +93,8 @@ data class VpnGuardSettings(
 
     companion object {
         const val OFFICIAL_CLAUDE_PACKAGE = "com.anthropic.claude"
+        const val CLAUDE_DUET_PACKAGE = "com.anthropic.aibo"
+        val DEFAULT_TARGET_PACKAGES = setOf(OFFICIAL_CLAUDE_PACKAGE, CLAUDE_DUET_PACKAGE)
         val DEFAULT_BLOCKED_COUNTRIES = setOf(
             "CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"
         )
@@ -136,7 +138,8 @@ data class ExitCheckResult(
 data class InstalledAppInfo(
     val packageName: String,
     val label: String,
-    val isOfficialClaude: Boolean = false
+    val isOfficialClaude: Boolean = false,
+    val isClaudeDuet: Boolean = false
 )
 
 data class VpnGuardState(
@@ -151,6 +154,8 @@ data class VpnGuardState(
     val capturedPackages: List<String> = emptyList(),
     val officialClaudeInstalled: Boolean = false,
     val officialClaudeVersion: String? = null,
+    val claudeDuetInstalled: Boolean = false,
+    val claudeDuetVersion: String? = null,
     val exitIp: String? = null,
     val exitCountry: String? = null,
     val exitCity: String? = null,
@@ -162,4 +167,7 @@ data class VpnGuardState(
     val lastVerifiedMs: Long = 0L,
     val recentEvents: List<SecurityEvent> = emptyList(),
     val coreLogs: List<String> = emptyList()
-)
+) {
+    val anyAnthropicAppInstalled: Boolean
+        get() = officialClaudeInstalled || claudeDuetInstalled
+}
