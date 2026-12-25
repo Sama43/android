@@ -91,6 +91,10 @@ class NodeUriParserTest {
         assertTrue(cfg.contains("\"idle_session_timeout\": \"60s\""))
         assertTrue(cfg.contains("\"min_idle_session\": 3"))
         assertTrue(cfg.contains("\"fingerprint\": \"chrome\""))
+        assertTrue(cfg.contains("\"ip_version\": 6"))
+        assertTrue(cfg.contains("\"action\": \"resolve\""))
+        assertTrue(cfg.contains("\"strategy\": \"ipv4_only\""))
+        assertTrue(cfg.contains("\"AAAA\""))
         assertTrue(!cfg.contains("\"type\": \"direct\""))
 
         val rawJson = """{"type":"anytls","tag":"JP-AnyTLS","server":"jp.anytls.example","server_port":443,"password":"secret","tls":{"enabled":true,"server_name":"jp.anytls.example"}}"""

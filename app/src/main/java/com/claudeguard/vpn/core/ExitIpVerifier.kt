@@ -71,6 +71,9 @@ object ExitIpVerifier {
             .toMap()
         val ip = map["ip"]?.takeIf { it.isNotBlank() }
             ?: throw IOException("响应缺少 IP 字段")
+        if (ip.contains(':')) {
+            throw IOException("检测到 IPv6 出口 ($ip)，已强制要求 IPv4")
+        }
         val loc = map["loc"]?.uppercase()?.takeIf { it.isNotBlank() }
             ?: throw IOException("响应缺少地区字段")
         return ip to loc
@@ -99,33 +102,33 @@ object ExitIpVerifier {
 
             var pair: Pair<String, String>? = null
 
-            // 1. Primary fast check: Cloudflare trace (hostname)
+            // 1. Primary fast IPv4-literal check: Cloudflare 1.1.1.1 (zero DNS overhead, strictly IPv4 egress)
             runCatching {
                 val req = Request.Builder()
-                    .url("https://www.cloudflare.com/cdn-cgi/trace")
+                    .url("https://1.1.1.1/cdn-cgi/trace")
                     .header("User-Agent", "Mozilla/5.0")
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IOException("CF HTTP ${resp.code}")
+                    if (!resp.isSuccessful) throw IOException("1.1.1.1 HTTP ${resp.code}")
                     parseCloudflareTrace(resp.body?.string().orEmpty())
                 }
             }.onSuccess { pair = it }.onFailure { errors.add(describeError(it)) }
 
-            // 2. Fast zero-DNS fallback: Cloudflare 1.1.1.1 anycast IP
+            // 2. Hostname fallback: Cloudflare trace (resolved to IPv4 via sing-box ipv4_only rule)
             if (pair == null) {
                 runCatching {
                     val req = Request.Builder()
-                        .url("https://1.1.1.1/cdn-cgi/trace")
+                        .url("https://www.cloudflare.com/cdn-cgi/trace")
                         .header("User-Agent", "Mozilla/5.0")
                         .build()
                     client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IOException("1.1.1.1 HTTP ${resp.code}")
+                        if (!resp.isSuccessful) throw IOException("CF HTTP ${resp.code}")
                         parseCloudflareTrace(resp.body?.string().orEmpty())
                     }
                 }.onSuccess { pair = it }.onFailure { errors.add(describeError(it)) }
             }
 
-            // 3. Secondary fallback: api.country.is
+            // 3. Secondary fallback: api.country.is (resolved to IPv4)
             if (pair == null) {
                 runCatching {
                     val req = Request.Builder()
@@ -137,6 +140,9 @@ object ExitIpVerifier {
                         val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
                         val ip = obj["ip"]?.jsonPrimitive?.contentOrNull
                             ?: throw IOException("缺少 IP")
+                        if (ip.contains(':')) {
+                            throw IOException("检测到 IPv6 出口 ($ip)，已强制要求 IPv4")
+                        }
                         val country = obj["country"]?.jsonPrimitive?.contentOrNull?.uppercase()
                             ?: throw IOException("缺少国家代码")
                         ip to country
@@ -158,7 +164,7 @@ object ExitIpVerifier {
                 runCatching {
                     val enrichClient = buildStrictProxiedClient(corePort, timeoutSec = 5)
                     val req = Request.Builder()
-                        .url("https://ipwho.is/")
+                        .url("https://ipwho.is/$ip")
                         .header("User-Agent", "Mozilla/5.0")
                         .build()
                     enrichClient.newCall(req).execute().use { resp ->
